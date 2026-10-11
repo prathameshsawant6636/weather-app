@@ -1,50 +1,82 @@
-const form = document.getElementById("searchForm");
-const cityInput = document.getElementById("cityInput");
-const message = document.getElementById("message");
-const card = document.getElementById("card");
+const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
+const WEATHER_URL = 'https://api.open-meteo.com/v1/forecast';
 
-form.addEventListener("submit", async (e) => {
-    e.preventDefault();
+async function getCoords(city) {
+    const url = `${GEO_URL}?name=${encodeURIComponent(city)}&count=1`;
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error(`Geocoding failed (status ${response.status})`);
+    }
+
+    const data = await response.json();
+
+    if (!data.results || data.results.length === 0) {
+        return null;
+    }
+
+    const place = data.results[0];
+    return {
+        name: place.name,
+        country: place.country,
+        lat: place.latitude,
+        lon: place.longitude,
+    };
+}
+
+async function getWeather(lat, lon) {
+    const url = `${WEATHER_URL}?latitude=${lat}&longitude=${lon}&current=temperature_2m,wind_speed_10m`;
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error(`Weather failed (status ${response.status})`);
+    }
+
+    const data = await response.json();
+    return {
+        temp: data.current.temperature_2m,
+        wind: data.current.wind_speed_10m,
+    };
+}
+
+const form = document.getElementById('searchForm');
+const cityInput = document.getElementById('cityInput');
+const message = document.getElementById('message');
+const card = document.getElementById('card');
+
+form.addEventListener('submit', async function (event) {
+    event.preventDefault();
+
     const city = cityInput.value.trim();
-    if (!city) {
-        message.textContent = "Please enter a city name.";
+
+    if (city === '') {
+        message.textContent = 'Type a city name';
         return;
     }
 
-    message.textContent = "Loading...";
-    card.classList.add("hidden");
+    message.textContent = 'Loading...';
+    card.classList.add('hidden');
 
     try {
-        // Step 1: city name -> latitude/longitude
-        const geoRes = await fetch(
-            `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1`
-        );
-        const geoData = await geoRes.json();
+        const place = await getCoords(city);
 
-        if (!geoData.results || geoData.results.length === 0) {
-            message.textContent = "City not found. Try another name.";
+        if (place === null) {
+            message.textContent = `No city called "${city}" 😕`;
             return;
         }
 
-        const { name, country, latitude, longitude } = geoData.results[0];
+        const weather = await getWeather(place.lat, place.lon);
 
-        // Step 2: latitude/longitude -> current weather
-        const weatherRes = await fetch(
-            `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`
-        );
-        const weatherData = await weatherRes.json();
-        const { temperature, windspeed } = weatherData.current_weather;
+        document.getElementById('place').textContent = `${place.name}, ${place.country}`;
+        document.getElementById('temp').textContent = weather.temp;
+        document.getElementById('wind').textContent = weather.wind;
+        document.getElementById('coords').textContent =
+            `lat ${place.lat.toFixed(2)}, lon ${place.lon.toFixed(2)}`;
 
-        // Step 3: show on page
-        document.getElementById("place").textContent = `${name}, ${country}`;
-        document.getElementById("temp").textContent = temperature;
-        document.getElementById("wind").textContent = windspeed;
-        document.getElementById("coords").textContent =
-            `Lat ${latitude.toFixed(2)}, Lon ${longitude.toFixed(2)}`;
-
-        message.textContent = "";
-        card.classList.remove("hidden");
-    } catch (err) {
-        message.textContent = "Something went wrong. Check your internet and try again.";
+        message.textContent = '';
+        card.classList.remove('hidden');
+    } catch (error) {
+        message.textContent = 'Could not reach the weather service. Check your internet.';
+        console.error(error);
     }
 });
